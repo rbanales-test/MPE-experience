@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MIDI 1.0 vs MPE Architecture Lab</title>
+    <!-- Lucide Icons for clean, professional university UI -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root {
+            --bg-main: #020d24;
+            --bg-panel: #042157;
+            --cyan: #00a2a7;
+            --cyan-dim: rgba(0, 162, 167, 0.2);
+            --text-light: #f0f4f8;
+            --text-muted: #8da2c4;
+            --border: #0b357c;
+            --accent-orange: #ff7643;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-light);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+            overflow-x: hidden;
+        }
+
+        .lab-container {
+            width: 100%;
+            max-width: 1100px;
+            background: rgba(4, 33, 87, 0.4);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+        }
+
+        header {
+            margin-bottom: 24px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        h1 {
+            font-size: 1.4rem;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: var(--text-light);
+        }
+
+        .audio-prompt {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: var(--cyan-dim);
+            border: 1px solid var(--cyan);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            color: var(--text-light);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .audio-prompt.active {
+            background: var(--cyan);
+            color: var(--bg-main);
+            font-weight: bold;
+        }
+
+        .instructions-banner {
+            background: rgba(11, 53, 124, 0.3);
+            border-left: 4px solid var(--cyan);
+            padding: 12px 16px;
+            margin-bottom: 24px;
+            border-radius: 0 8px 8px 0;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        .instructions-banner strong {
+            color: var(--text-light);
+        }
+
+        .split-view {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+
+        @media (max-width: 768px) {
+            .split-view {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel {
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            transition: border-color 0.3s ease;
+        }
+
+        .panel.active-panel {
+            border-color: var(--cyan);
+        }
+
+        .panel-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: var(--text-light);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .panel-subtitle {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-bottom: 20px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .simulation-zone {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            flex-grow: 1;
+            justify-content: space-between;
+        }
+
+        /* Keyboard UI */
+        .keyboard-container {
+            display: flex;
+            justify-content: center;
+            padding: 10px 0;
+            background: #021130;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            position: relative;
+        }
+
+        .keyboard {
+            display: flex;
+            position: relative;
+            height: 140px;
+            width: 280px;
+        }
+
+        .key {
+            position: relative;
+            border: 1px solid #021130;
+            cursor: pointer;
+            transition: background-color 0.1s ease;
+        }
+
+        .key.white {
+            width: 40px;
+            height: 100%;
+            background: #e2e8f0;
+            border-radius: 0 0 4px 4px;
+            z-index: 1;
+        }
+
+        .key.black {
+            width: 24px;
+            height: 60%;
+            background: #0f172a;
+            margin-left: -12px;
+            margin-right: -12px;
+            z-index: 2;
+            border-radius: 0 0 2px 2px;
+        }
+
+        /* Highlight target key for expression */
+        .key.target-note::after {
+            content: '↕';
+            position: absolute;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 14px;
+            font-weight: bold;
+            color: #021130;
+            opacity: 0.6;
+        }
+
+        .key.black.target-note::after {
+            color: white;
+            bottom: 4px;
+        }
+
+        /* Active chord & Modulation states */
+        .key.active-chord {
+            background-color: var(--cyan) !important;
+        }
+
+        /* Data Stream Display */
+        .data-display {
+            background: #020d24;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 12px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.8rem;
+            min-height: 75px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .data-line {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+            color: var(--text-muted);
+        }
+
+        .data-line.highlight {
+            color: var(--cyan);
+            font-weight: bold;
+        }
+
+        .data-line.warning {
+            color: var(--accent-orange);
+        }
+
+        /* Controller Slider */
+        .control-wrapper {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .control-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .pitch-slider {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            background: var(--border);
+            border-radius: 3px;
+            outline: none;
+        }
+
+        .pitch-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--cyan);
+            cursor: pointer;
+            box-shadow: 0 0 8px var(--cyan);
+            transition: transform 0.1s ease;
+        }
+
+        .pitch-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        .pitch-slider:disabled::-webkit-slider-thumb {
+            background: var(--text-muted);
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="lab-container">
+        <header>
+            <h1>MPE Architecture Lab</h1>
+            <div id="audioInitBtn" class="audio-prompt" onclick="initAudioEngine()">
+                <i data-lucide="volume-2"></i> <span>Enable Audio Engine</span>
+            </div>
+        </header>
+
+        <div class="instructions-banner">
+            <i data-lucide="info" style="display:inline-block; vertical-align:middle; width:16px; margin-right:4px;"></i>
+            <strong>Task:</strong> Move the expression slider on both panels to see how MIDI 1.0 architecture forces pitch bending globally across the entire channel, whereas MPE processes bend values independently per-note channel.
+        </div>
+
+        <div class="split-view">
+            <!-- STANDARD MIDI 1.0 PANEL -->
+            <div class="panel" id="panel-midi">
+                <div class="panel-title">
+                    <i data-lucide="layers"></i> Standard MIDI 1.0 Mode
+                </div>
+                <div class="panel-subtitle">Shared Channel Architecture</div>
+
+                <div class="simulation-zone">
+                    <div class="keyboard-container">
+                        <div class="keyboard">
+                            <div class="key white active-chord" data-note="C4"></div>
+                            <div class="key black" data-note="C#4"></div>
+                            <div class="key white active-chord target-note" data-note="E4"></div>
+                            <div class="key white" data-note="F4"></div>
+                            <div class="key black" data-note="F#4"></div>
+                            <div class="key white active-chord" data-note="G4"></div>
+                            <div class="key black" data-note="G#4"></div>
+                        </div>
+                    </div>
+
+                    <div class="control-wrapper">
+                        <div class="control-label">
+                            <span>Bend Target Note (E4)</span>
+                            <span id="midi-val-label">±00 semitones</span>
+                        </div>
+                        <input type="range" min="0" max="24" value="0" class="pitch-slider" id="midi-slider" disabled>
+                    </div>
+
+                    <div class="data-display" id="midi-data">
+                        <div class="data-line">Status: Ready. Play chord.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MPE MODE PANEL -->
+            <div class="panel" id="panel-mpe">
+                <div class="panel-title">
+                    <i data-lucide="cpu"></i> MPE Mode
+                </div>
+                <div class="panel-subtitle">Dedicated Per-Note Channels</div>
+
+                <div class="simulation-zone">
+                    <div class="keyboard-container">
+                        <div class="keyboard">
+                            <div class="key white active-chord" data-note="C4"></div>
+                            <div class="key black" data-note="C#4"></div>
+                            <div class="key white active-chord target-note" data-note="E4"></div>
+                            <div class="key white" data-note="F4"></div>
+                            <div class="key black" data-note="F#4"></div>
+                            <div class="key white active-chord" data-note="G4"></div>
+                            <div class="key black" data-note="G#4"></div>
+                        </div>
+                    </div>
+
+                    <div class="control-wrapper">
+                        <div class="control-label">
+                            <span>Bend Target Note (E4)</span>
+                            <span id="mpe-val-label">±00 semitones</span>
+                        </div>
+                        <input type="range" min="0" max="24" value="0" class="pitch-slider" id="mpe-slider" disabled>
+                    </div>
+
+                    <div class="data-display" id="mpe-data">
+                        <div class="data-line">Status: Ready. Play chord.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables for Web Audio API Architecture
+        let audioCtx = null;
+        let midiNodes = { C4: null, E4: null, G4: null };
+        let mpeNodes = { C4: null, E4: null, G4: null };
+        let globalMidiGain = null;
+        let globalMpeGain = null;
+
+        const frequencies = { 'C4': 261.63, 'E4': 329.63, 'G4': 392.00 };
+
+        // Initialize Lucide Icons
+        lucide.createIcons();
+
+        // Safe Audio initialization on user interaction
+        function initAudioEngine() {
+            if (audioCtx) return; // Prevent double init
+            
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            // Set up processing chains for both modes
+            globalMidiGain = audioCtx.createGain();
+            globalMidiGain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+            globalMidiGain.connect(audioCtx.destination);
+
+            globalMpeGain = audioCtx.createGain();
+            globalMpeGain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+            globalMpeGain.connect(audioCtx.destination);
+
+            // Construct synthesis oscillators for MIDI 1.0 Engine (Single Master Link)
+            Object.keys(frequencies).forEach(note => {
+                let osc = audioCtx.createOscillator();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(frequencies[note], audioCtx.currentTime);
+                osc.connect(globalMidiGain);
+                osc.start();
+                midiNodes[note] = osc;
+            });
+
+            // Construct synthesis oscillators for MPE Engine (Independent Voice Modules)
+            Object.keys(frequencies).forEach(note => {
+                let osc = audioCtx.createOscillator();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(frequencies[note], audioCtx.currentTime);
+                osc.connect(globalMpeGain);
+                osc.start();
+                mpeNodes[note] = osc;
+            });
+
+            // Update UI State
+            const btn = document.getElementById('audioInitBtn');
+            btn.classList.add('active');
+            btn.innerHTML = `<i data-lucide="volume-2"></i> <span>Engine Online</span>`;
+            lucide.createIcons();
+
+            // Enable Controls
+            document.getElementById('midi-slider').disabled = false;
+            document.getElementById('mpe-slider').disabled = false;
+            
+            // Render baseline states
+            updateMidiSimulation(0);
+            updateMpeSimulation(0);
+        }
+
+        // Logic & State Handler for Standard MIDI 1.0 Panel
+        const midiSlider = document.getElementById('midi-slider');
+        midiSlider.addEventListener('input', (e) => {
+            const bendValue = parseFloat(e.target.value);
+            updateMidiSimulation(bendValue);
+        });
+
+        function updateMidiSimulation(semitones) {
+            const label = document.getElementById('midi-val-label');
+            const dataDisplay = document.getElementById('midi-data');
+            
+            label.textContent = `+${semitones.toFixed(0)} semitones`;
+            
+            if (!audioCtx) return;
+
+            // MIDI 1.0 Rule: Pitch Bend acts globally across the entire processing bus
+            Object.keys(midiNodes).forEach(note => {
+                const baseFreq = frequencies[note];
+                // Exponential formula to calculate pitch shifts based on semitones
+                const newFreq = baseFreq * Math.pow(2, semitones / 12);
+                midiNodes[note].frequency.setTargetAtTime(newFreq, audioCtx.currentTime, 0.05);
+            });
+
+            if (semitones > 0) {
+                dataDisplay.innerHTML = `
+                    <div class="data-line highlight">[Ch 1] Pitch Bend Message Sent</div>
+                    <div class="data-line warning">⚠ Error: All 3 active notes forced to shift!</div>
+                `;
+                document.getElementById('panel-midi').classList.add('active-panel');
+            } else {
+                dataDisplay.innerHTML = `
+                    <div class="data-line">[Ch 1] Polyphonic Chord Active</div>
+                    <div class="data-line">All notes bound to common Global Channel.</div>
+                `;
+                document.getElementById('panel-midi').classList.remove('active-panel');
+            }
+        }
+
+        // Logic & State Handler for MPE Mode Panel
+        const mpeSlider = document.getElementById('mpe-slider');
+        mpeSlider.addEventListener('input', (e) => {
+            const bendValue = parseFloat(e.target.value);
+            updateMpeSimulation(bendValue);
+        });
+
+        function updateMpeSimulation(semitones) {
+            const label = document.getElementById('mpe-val-label');
+            const dataDisplay = document.getElementById('mpe-data');
+            
+            label.textContent = `+${semitones.toFixed(0)} semitones`;
+            
+            if (!audioCtx) return;
+
+            // MPE Rule: Only manipulate the voice path assigned to the targeted expression node (E4)
+            Object.keys(mpeNodes).forEach(note => {
+                if (note === 'E4') {
+                    const baseFreq = frequencies[note];
+                    const newFreq = baseFreq * Math.pow(2, semitones / 12);
+                    mpeNodes[note].frequency.setTargetAtTime(newFreq, audioCtx.currentTime, 0.05);
+                }
+            });
+
+            if (semitones > 0) {
+                dataDisplay.innerHTML = `
+                    <div class="data-line">[Ch 2] Note C4 -> Constant (0.00)</div>
+                    <div class="data-line highlight">[Ch 3] Note E4 -> Pitch Bend +${semitones.toFixed(0)}</div>
+                    <div class="data-line">[Ch 4] Note G4 -> Constant (0.00)</div>
+                `;
+                document.getElementById('panel-mpe').classList.add('active-panel');
+            } else {
+                dataDisplay.innerHTML = `
+                    <div class="data-line">[Ch 2..4] Separate Channels Initialized</div>
+                    <div class="data-line">Per-note voice architecture running perfectly.</div>
+                `;
+                document.getElementById('panel-mpe').classList.remove('active-panel');
+            }
+        }
+    </script>
+</body>
+</html>
